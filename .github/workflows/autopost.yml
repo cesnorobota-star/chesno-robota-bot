@@ -47,18 +47,18 @@ jobs:
           if [ -z "$THREADS_ACCESS_TOKEN" ]; then echo "Немає секрету THREADS_ACCESS_TOKEN"; exit 1; fi
           git config user.name "autopost-bot"
           git config user.email "autopost-bot@users.noreply.github.com"
-          # раз на запуск підбираємо стокові фото для найближчих постів (якщо є PEXELS_API_KEY)
-          python fetch_images.py $DRY || echo "fetch_images завершився з помилкою"
-          if [ -z "$DRY" ] && [ -n "$(git status --porcelain posts_queue.csv images)" ]; then
-            git add posts_queue.csv images
-            git commit -qm "autopost: картинки для черги"
-            for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
-          fi
           end=$(( $(date +%s) + 340*60 ))
           while [ "$(date +%s)" -lt "$end" ]; do
             hour=$(TZ=Europe/Kyiv date +%H)
             if [ "$hour" -lt 7 ] || [ "$hour" -ge 23 ]; then echo "Поза робочими годинами ($hour:00 Київ), завершую."; break; fi
             git pull -q --rebase || true
+            # стокові фото для постів на найближчі дні (якщо є PEXELS_API_KEY); комітимо одразу, щоб URL був доступний
+            python fetch_images.py $DRY || echo "fetch_images завершився з помилкою"
+            if [ -z "$DRY" ] && [ -n "$(git status --porcelain posts_queue.csv images)" ]; then
+              git add posts_queue.csv images
+              git commit -qm "autopost: картинки для черги"
+              for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+            fi
             python autopost.py run $DRY || echo "autopost завершився з помилкою"
             if ! git diff --quiet posts_queue.csv; then
               git add posts_queue.csv

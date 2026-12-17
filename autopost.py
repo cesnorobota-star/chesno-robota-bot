@@ -41,6 +41,9 @@ MIN_GAP_MIN = int(os.environ.get("MIN_GAP_MINUTES", "90"))
 MAX_PER_DAY = int(os.environ.get("MAX_POSTS_PER_DAY", "5"))
 SELF_REPLY_DELAY = tuple(int(x) for x in os.environ.get("SELF_REPLY_DELAY_MINUTES", "3-10").split("-"))
 MAX_ATTEMPTS = 3
+# Пост, що запізнився більше ніж на стільки хвилин (бот не працював, черга з'явилася пізно), не публікуємо,
+# а ставимо status=skip, щоб черга не з'їжджала на дні вперед. 0 = вимкнено.
+MAX_LATE_MIN = int(os.environ.get("MAX_LATE_MINUTES", "240"))
 FIELDS = ["id", "scheduled_at", "text", "status", "post_id", "posted_at", "attempts", "error",
           "topic_tag", "self_reply", "self_reply_due", "self_reply_id", "image", "image_alt"]
 _extra_fields: list[str] = []  # додаткові колонки з файлу (rubric тощо) — не губимо їх
@@ -174,6 +177,15 @@ def cmd_run(rows: list[dict], dry: bool) -> bool:
     if last and now() - last < timedelta(minutes=MIN_GAP_MIN):
         print(f"Останній пост був о {last:%H:%M}; чекаємо мінімум {MIN_GAP_MIN} хв між постами.")
         return False
+
+    if MAX_LATE_MIN:
+        stale = [r for r in rows if r["status"] == "queued" and r["scheduled_at"]
+                 and parse_dt(r["scheduled_at"]) < now() - timedelta(minutes=MAX_LATE_MIN)]
+        for r in stale:
+            r.update(status="skip", error=f"запізнився більше ніж на {MAX_LATE_MIN} хв")
+            print(f"#{r['id']} пропущено: мав вийти {r['scheduled_at']}")
+        if stale and not dry:
+            write_queue(rows)
 
     due = [
         r for r in rows

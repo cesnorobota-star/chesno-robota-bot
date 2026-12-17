@@ -37,6 +37,8 @@ jobs:
       - name: Цикл публікацій (кожні 3 хв, до 5 год 40 хв)
         env:
           THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           TIMEZONE: Europe/Kyiv
           MAX_POSTS_PER_DAY: "5"
           MIN_GAP_MINUTES: "90"
@@ -51,6 +53,13 @@ jobs:
             hour=$(TZ=Europe/Kyiv date +%H)
             if [ "$hour" -lt 7 ] || [ "$hour" -ge 23 ]; then echo "Поза робочими годинами ($hour:00 Київ), завершую."; break; fi
             git pull -q --rebase || true
+            # стокові фото для постів на найближчі дні (Pixabay / Pexels / Openverse); комітимо одразу, щоб URL був доступний
+            python fetch_images.py $DRY || echo "fetch_images завершився з помилкою"
+            if [ -z "$DRY" ] && [ -n "$(git status --porcelain posts_queue.csv images)" ]; then
+              git add posts_queue.csv images
+              git commit -qm "autopost: картинки для черги"
+              for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+            fi
             python autopost.py run $DRY || echo "autopost завершився з помилкою"
             if ! git diff --quiet posts_queue.csv; then
               git add posts_queue.csv

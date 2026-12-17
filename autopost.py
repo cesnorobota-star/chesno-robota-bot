@@ -11,6 +11,8 @@
   (необов'язкові) topic_tag, self_reply, self_reply_due, self_reply_id та будь-які ваші власні —
   скрипт їх зберігає при перезаписі файлу.
   topic_tag — тема поста в Threads (до 50 символів, без '.' і '&')
+  image — картинка до поста: шлях у репозиторії (images/2026-12-18_a.jpg) або повний https URL
+  image_alt — опис картинки для незрячих (необов'язково)
   self_reply — ваша перша відповідь під власним постом; виходить через SELF_REPLY_DELAY_MINUTES
   scheduled_at — "2026-11-27 09:00" за київським часом (TIMEZONE у .env)
   text — до 500 символів; довший текст стане ланцюжком (поділ по '---' або по абзацах)
@@ -40,9 +42,26 @@ MAX_PER_DAY = int(os.environ.get("MAX_POSTS_PER_DAY", "5"))
 SELF_REPLY_DELAY = tuple(int(x) for x in os.environ.get("SELF_REPLY_DELAY_MINUTES", "3-10").split("-"))
 MAX_ATTEMPTS = 3
 FIELDS = ["id", "scheduled_at", "text", "status", "post_id", "posted_at", "attempts", "error",
-          "topic_tag", "self_reply", "self_reply_due", "self_reply_id"]
+          "topic_tag", "self_reply", "self_reply_due", "self_reply_id", "image", "image_alt"]
 _extra_fields: list[str] = []  # додаткові колонки з файлу (rubric тощо) — не губимо їх
 FMT = "%Y-%m-%d %H:%M"
+# Звідки Threads забирає картинки з репозиторію (репо публічне). У GitHub Actions береться з GITHUB_REPOSITORY.
+IMAGE_BASE_URL = os.environ.get("IMAGE_BASE_URL") or (
+    f"https://raw.githubusercontent.com/{os.environ['GITHUB_REPOSITORY']}/{os.environ.get('IMAGE_BRANCH', 'main')}/"
+    if os.environ.get("GITHUB_REPOSITORY") else "")
+
+
+def image_url(value: str) -> str | None:
+    value = (value or "").strip()
+    if not value:
+        return None
+    if value.startswith("https://"):
+        return value
+    if not (BASE_DIR / value).exists():
+        raise ThreadsError(f"Картинки {value} немає в репозиторії")
+    if not IMAGE_BASE_URL:
+        raise ThreadsError("Не задано IMAGE_BASE_URL для картинок з репозиторію")
+    return IMAGE_BASE_URL + value.lstrip("/")
 
 
 def read_queue() -> list[dict]:
@@ -161,7 +180,7 @@ def cmd_run(rows: list[dict], dry: bool) -> bool:
         if r["status"] in ("queued", "error")
         and int(r["attempts"] or 0) < MAX_ATTEMPTS
         and r["scheduled_at"] and parse_dt(r["scheduled_at"]) <= now()
-        and r["text"]
+        and (r["text"] or r["image"])
     ]
     if not due:
         print("Немає постів, час яких настав.")
@@ -169,8 +188,10 @@ def cmd_run(rows: list[dict], dry: bool) -> bool:
     due.sort(key=lambda r: parse_dt(r["scheduled_at"]))
     row = due[0]
     parts = split_for_threads(row["text"])
+    parts = parts or [""]
     tag = f" [тема: {row['topic_tag']}]" if row["topic_tag"] else ""
-    print(f"Публікую #{row['id']} ({len(parts)} част.){tag}:\n" + "\n---\n".join(parts))
+    img = f" [картинка: {row['image']}]" if row["image"] else ""
+    print(f"Публікую #{row['id']} ({len(parts)} част.){tag}{img}:\n" + "\n---\n".join(parts))
     if dry:
         print("[dry-run] нічого не опубліковано")
         return False
@@ -178,7 +199,8 @@ def cmd_run(rows: list[dict], dry: bool) -> bool:
     api = Threads()
     row["attempts"] = str(int(row["attempts"] or 0) + 1)
     try:
-        ids = api.publish_chain(parts, topic_tag=row["topic_tag"] or None)
+        ids = api.publish_chain(parts, topic_tag=row["topic_tag"] or None,
+                                image_url=image_url(row["image"]), alt_text=row["image_alt"] or None)
         row.update(status="posted", post_id=ids[0], posted_at=now().strftime(FMT), error="")
         if row["self_reply"]:
             due = now() + timedelta(minutes=random.randint(*SELF_REPLY_DELAY))

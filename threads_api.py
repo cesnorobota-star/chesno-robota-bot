@@ -130,15 +130,38 @@ class Threads:
         self._wait_container(container)
         return self._post("me/threads_publish", creation_id=container)["id"]
 
-    def publish_chain(self, parts: list[str], topic_tag: str | None = None) -> list[str]:
-        """Публікує довгий текст ланцюжком: перший пост (з темою) + відповіді на самого себе."""
+    def publish_image(self, image_url: str, text: str = "", reply_to_id: str | None = None,
+                      topic_tag: str | None = None, alt_text: str | None = None) -> str:
+        """Пост з картинкою. image_url має бути публічним (наприклад raw.githubusercontent.com)."""
+        if len(text) > MAX_POST_CHARS:
+            raise ThreadsError(f"Текст {len(text)} символів, ліміт {MAX_POST_CHARS}")
+        params = {"media_type": "IMAGE", "image_url": image_url}
+        if text:
+            params["text"] = normalize_dashes(text)
+        if alt_text:
+            params["alt_text"] = alt_text[:1000]
+        if reply_to_id:
+            params["reply_to_id"] = reply_to_id
+        tag = clean_topic_tag(topic_tag)
+        if tag:
+            params["topic_tag"] = tag
+        container = self._post("me/threads", **params)["id"]
+        self._wait_container(container, timeout=300)
+        return self._post("me/threads_publish", creation_id=container)["id"]
+
+    def publish_chain(self, parts: list[str], topic_tag: str | None = None,
+                      image_url: str | None = None, alt_text: str | None = None) -> list[str]:
+        """Публікує ланцюжок: перший пост (з темою і картинкою) + відповіді на самого себе."""
         ids: list[str] = []
         for i, part in enumerate(parts):
-            ids.append(self.publish_text(
-                part,
-                reply_to_id=ids[-1] if ids else None,
-                topic_tag=None if ids else topic_tag,
-            ))
+            if not ids and image_url:
+                ids.append(self.publish_image(image_url, part, topic_tag=topic_tag, alt_text=alt_text))
+            else:
+                ids.append(self.publish_text(
+                    part,
+                    reply_to_id=ids[-1] if ids else None,
+                    topic_tag=None if ids else topic_tag,
+                ))
             if i < len(parts) - 1:
                 time.sleep(5)
         return ids

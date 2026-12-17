@@ -138,3 +138,14 @@ comment_assistant.py   пошук → чернетки → схвалення �
 posts_queue.example.csv приклад черги
 data/                  токен, кандидати, журнал (створюється автоматично; не діліться ним)
 ```
+
+## Пости з картинками (стокові фото Pexels)
+
+1. Отримайте безкоштовний ключ на https://www.pexels.com/api/ і додайте його в секрет репозиторію `PEXELS_API_KEY`
+   (Settings → Secrets and variables → Actions → New repository secret).
+2. У `posts_queue.csv` для поста заповніть `image_query` англійською (напр. `empty office pizza party`).
+3. Щогодини `fetch_images.py` підбирає фото для постів на найближчі 3 дні, кладе його в `images/<id>.jpg`
+   і записує шлях у колонку `image`. `autopost.py` публікує пост як картинку з підписом.
+
+Можна і вручну: покладіть файл у `images/` і впишіть шлях у `image`, або вкажіть повний https URL.
+Колонка `image_alt` - опис картинки для незрячих, `image_credit` - автор фото на Pexels.

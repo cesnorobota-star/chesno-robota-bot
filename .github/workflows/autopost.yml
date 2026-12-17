@@ -37,6 +37,7 @@ jobs:
       - name: Цикл публікацій (кожні 3 хв, до 5 год 40 хв)
         env:
           THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           TIMEZONE: Europe/Kyiv
           MAX_POSTS_PER_DAY: "5"
           MIN_GAP_MINUTES: "90"
@@ -46,6 +47,13 @@ jobs:
           if [ -z "$THREADS_ACCESS_TOKEN" ]; then echo "Немає секрету THREADS_ACCESS_TOKEN"; exit 1; fi
           git config user.name "autopost-bot"
           git config user.email "autopost-bot@users.noreply.github.com"
+          # раз на запуск підбираємо стокові фото для найближчих постів (якщо є PEXELS_API_KEY)
+          python fetch_images.py $DRY || echo "fetch_images завершився з помилкою"
+          if [ -z "$DRY" ] && [ -n "$(git status --porcelain posts_queue.csv images)" ]; then
+            git add posts_queue.csv images
+            git commit -qm "autopost: картинки для черги"
+            for i in 1 2 3; do git pull -q --rebase && git push -q && break; sleep 5; done
+          fi
           end=$(( $(date +%s) + 340*60 ))
           while [ "$(date +%s)" -lt "$end" ]; do
             hour=$(TZ=Europe/Kyiv date +%H)

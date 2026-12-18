@@ -1,0 +1,31 @@
+name: Щотижневий звіт
+
+on:
+  schedule:
+    # понеділок 05:00 UTC (07:00 Київ взимку)
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Статистика постів і тренди
+        env:
+          THREADS_ACCESS_TOKEN: ${{ secrets.THREADS_ACCESS_TOKEN }}
+          TIMEZONE: Europe/Kyiv
+        run: |
+          python weekly_report.py --days 14
+          git config user.name "autopost-bot"
+          git config user.email "autopost-bot@users.noreply.github.com"
+          git add reports
+          git commit -qm "Щотижневий звіт" || exit 0
+          for i in 1 2 3 4; do git pull -q --rebase && git push -q && break; sleep 10; done
